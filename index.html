@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Tip Jar</title>
+<style>
+  body { background:#0b0d12; color:#e9eef7; font-family:system-ui,sans-serif; display:grid; place-items:center; min-height:100vh; margin:0; }
+  .card { background:linear-gradient(160deg,#141a26,#0e1119); border:1px solid #22304a; border-radius:20px; padding:32px; width:320px; box-shadow:0 20px 60px rgba(0,0,0,.5); }
+  h1 { font-size:18px; margin:0 0 20px; letter-spacing:.4px; }
+  .row { display:flex; justify-content:space-between; font-size:14px; color:#8fa0bb; margin:8px 0; }
+  .row b { color:#e9eef7; font-weight:600; }
+  input { width:100%; box-sizing:border-box; padding:12px; border-radius:12px; border:1px solid #22304a; background:#0b0d12; color:#e9eef7; margin:16px 0 12px; font-size:14px; }
+  button { width:100%; padding:13px; border:none; border-radius:12px; font-size:14px; font-weight:600; cursor:pointer; margin-bottom:10px; }
+  #tipBtn { background:linear-gradient(90deg,#4f7cff,#8a5cff); color:#fff; }
+  #wdBtn { background:#1a2333; color:#c8d4e8; }
+  button:disabled { opacity:.5; cursor:default; }
+  #status { font-size:12px; color:#7f8ea8; margin-top:12px; word-break:break-word; }
+</style>
+</head>
+<body>
+<div class="card">
+  <h1>Tip Jar</h1>
+  <div class="row"><span>jar total</span><b id="total">-</b></div>
+  <div class="row"><span>your tips</span><b id="mine">-</b></div>
+  <input id="amount" type="number" step="0.001" value="0.001" placeholder="eth amount">
+  <button id="tipBtn">Tip</button>
+  <button id="wdBtn">Withdraw</button>
+  <div id="status"></div>
+</div>
+
+<script src="./ethers.js"></script>
+<script>
+const ADDRESS = "0x93A35512b56E18812a9DeeEA9feaA99C5Bb12237";
+const ABI = [
+  "function tips(address) view returns (uint256)",
+  "function total() view returns (uint256)",
+  "function tip() payable",
+  "function withdraw()"
+];
+
+const statusEl = document.getElementById("status");
+const totalEl = document.getElementById("total");
+const mineEl = document.getElementById("mine");
+const tipBtn = document.getElementById("tipBtn");
+const wdBtn = document.getElementById("wdBtn");
+
+const provider = new ethers.providers.Web3Provider(window.ethereum);
+const contract = new ethers.Contract(ADDRESS, ABI, provider);
+
+function say(msg) { statusEl.textContent = msg; }
+const fmt = (wei) => ethers.utils.formatEther(wei) + " eth";
+
+async function refresh() {
+  totalEl.textContent = fmt(await contract.total());
+  const accounts = await provider.listAccounts();
+  if (accounts.length) mineEl.textContent = fmt(await contract.tips(accounts[0]));
+}
+
+async function connect() {
+  const accounts = await provider.send("eth_requestAccounts", []);
+  const net = await provider.getNetwork();
+  if (net.chainId !== 11155111) throw new Error("switch metamask to sepolia");
+  return accounts[0];
+}
+
+async function write(fn, args, value) {
+  try {
+    tipBtn.disabled = true;
+    wdBtn.disabled = true;
+    await connect();
+    const signer = provider.getSigner();
+    const withSigner = contract.connect(signer);
+    say("confirm in metamask...");
+    const ov = value ? { value } : {};
+    const tx = await withSigner[fn](...args, ov);
+    say("sent, waiting...");
+    await tx.wait();
+    say("done");
+    await refresh();
+  } catch (e) {
+    say((e && (e.reason || e.message)) || "something went wrong");
+  } finally {
+    tipBtn.disabled = false;
+    wdBtn.disabled = false;
+  }
+}
+
+tipBtn.onclick = () => {
+  const amt = document.getElementById("amount").value;
+  if (!amt || Number(amt) <= 0) return say("put an amount in first");
+  write("tip", [], ethers.utils.parseEther(amt));
+};
+
+wdBtn.onclick = () => write("withdraw", [], null);
+
+refresh().catch(e => say(e.message));
+</script>
+</body>
+</html>
